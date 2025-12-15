@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>特教老師專用 - Kahoot 圖片備課加速站</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #46178f; /* Kahoot Purple */
+            --accent-color: #ffc300; /* Energy Yellow */
+            --bg-color: #f2f2f2;
+            --card-bg: #ffffff;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            padding: 20px;
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            max-width: 800px;
+            width: 100%;
+            background: var(--card-bg);
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: var(--primary-color);
+            text-align: center;
+            margin-bottom: 10px;
+        }
+
+        .desc {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 0.95rem;
+        }
+
+        .upload-area {
+            border: 3px dashed #cbd5e0;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.3s;
+            background-color: #fafafa;
+        }
+
+        .upload-area:hover {
+            border-color: var(--primary-color);
+            background-color: #f0ebf8;
+        }
+
+        .upload-icon {
+            font-size: 40px;
+            color: var(--primary-color);
+            margin-bottom: 10px;
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: 0.2s;
+            font-weight: bold;
+        }
+
+        .btn-process {
+            background-color: var(--primary-color);
+            color: white;
+        }
+
+        .btn-process:hover {
+            background-color: #330f6b;
+        }
+
+        .btn-download {
+            background-color: var(--accent-color);
+            color: #333;
+            display: none; /* Hidden until processed */
+        }
+
+        .btn-download:hover {
+            background-color: #e6b000;
+        }
+
+        .preview-list {
+            margin-top: 30px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 15px;
+        }
+
+        .preview-item {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            overflow: hidden;
+            position: relative;
+            background: white;
+        }
+
+        .preview-item img {
+            width: 100%;
+            height: 100px;
+            object-fit: cover; /* 預覽用 cover，實際處理會用 contain 或 cover */
+            display: block;
+        }
+
+        .preview-info {
+            padding: 5px;
+            font-size: 0.8rem;
+            text-align: center;
+            background: #eee;
+            font-weight: bold;
+            color: var(--primary-color);
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            margin-top: 20px;
+            color: var(--primary-color);
+        }
+
+        /* 選項開關 */
+        .options {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+        }
+        
+        select {
+            padding: 5px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Kahoot 圖片備課加速站</h1>
+        <p class="desc">特教老師的小幫手：自動重新命名排序、調整尺寸，讓您上傳 Kahoot 更順手。</p>
+
+        <div class="options">
+            <label>
+                圖片裁切模式：
+                <select id="fitMode">
+                    <option value="contain">完整保留 (補白邊)</option>
+                    <option value="cover" selected>填滿畫面 (可能會切邊)</option>
+                </select>
+            </label>
+            <div style="font-size: 0.8rem; color: #666;">目標尺寸: 1280x720 (16:9)</div>
+        </div>
+
+        <div class="upload-area" id="dropZone">
+            <div class="upload-icon">📁</div>
+            <h3>點擊選擇圖片 或 將圖片拖曳至此</h3>
+            <p>支援多張圖片一次選取 (JPG, PNG)</p>
+            <input type="file" id="fileInput" multiple accept="image/*">
+        </div>
+
+        <div class="preview-list" id="previewList"></div>
+
+        <div class="loading" id="loadingText">正在處理圖片中...請稍候...</div>
+
+        <div class="controls">
+            <button class="btn-process" id="processBtn" disabled>開始處理圖片</button>
+            <button class="btn-download" id="downloadBtn">下載打包檔案 (ZIP)</button>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const dropZone = document.getElementById('dropZone');
+        const previewList = document.getElementById('previewList');
+        const processBtn = document.getElementById('processBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const loadingText = document.getElementById('loadingText');
+        const fitMode = document.getElementById('fitMode');
+
+        let selectedFiles = [];
+        let processedBlobs = [];
+
+        // 監聽點擊上傳
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        // 監聽拖曳上傳
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.style.borderColor = '#46178f';
+        });
+
+        dropZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dropZone.style.borderColor = '#cbd5e0';
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.style.borderColor = '#cbd5e0';
+            handleFiles(e.dataTransfer.files);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+
+        function handleFiles(files) {
+            selectedFiles = Array.from(files);
+            renderPreview();
+            if (selectedFiles.length > 0) {
+                processBtn.disabled = false;
+                downloadBtn.style.display = 'none';
+            }
+        }
+
+        function renderPreview() {
+            previewList.innerHTML = '';
+            selectedFiles.forEach((file, index) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const div = document.createElement('div');
+                    div.className = 'preview-item';
+                    div.innerHTML = `
+                        <img src="${e.target.result}" alt="preview">
+                        <div class="preview-info">第 ${index + 1} 題 (Q${index + 1})</div>
+                    `;
+                    previewList.appendChild(div);
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        processBtn.addEventListener('click', async () => {
+            if (selectedFiles.length === 0) return;
+
+            loadingText.style.display = 'block';
+            processBtn.disabled = true;
+            processedBlobs = [];
+
+            const zip = new JSZip();
+            const targetWidth = 1280;
+            const targetHeight = 720; // Kahoot 推薦比例 16:9
+            const mode = fitMode.value;
+
+            for (let i = 0; i < selectedFiles.length; i++) {
+                const file = selectedFiles[i];
+                const blob = await resizeImage(file, targetWidth, targetHeight, mode);
+                const fileName = `Q${i + 1}_Kahoot.jpg`; // 自動重新命名
+                zip.file(fileName, blob);
+            }
+
+            zip.generateAsync({ type: "blob" }).then((content) => {
+                loadingText.style.display = 'none';
+                downloadBtn.style.display = 'block';
+                
+                // 綁定下載事件
+                downloadBtn.onclick = () => {
+                    const dateStr = new Date().toISOString().slice(0,10);
+                    saveAs(content, `Kahoot圖片包_${dateStr}.zip`);
+                };
+            });
+        });
+
+        function resizeImage(file, width, height, mode) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.src = URL.createObjectURL(file);
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+
+                    // 填充白色背景
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillRect(0, 0, width, height);
+
+                    // 計算繪製尺寸
+                    let drawWidth, drawHeight, offsetX, offsetY;
+                    const scale = Math.min(width / img.width, height / img.height);
+                    const coverScale = Math.max(width / img.width, height / img.height);
+                    
+                    if (mode === 'cover') {
+                         // 填滿模式 (裁切)
+                        drawWidth = img.width * coverScale;
+                        drawHeight = img.height * coverScale;
+                        offsetX = (width - drawWidth) / 2;
+                        offsetY = (height - drawHeight) / 2;
+                    } else {
+                        // 完整模式 (留白)
+                        drawWidth = img.width * scale;
+                        drawHeight = img.height * scale;
+                        offsetX = (width - drawWidth) / 2;
+                        offsetY = (height - drawHeight) / 2;
+                    }
+
+                    ctx.drawImage(img, offsetX, offsetY, drawWidth, drawHeight);
+
+                    canvas.toBlob((blob) => {
+                        resolve(blob);
+                    }, 'image/jpeg', 0.9);
+                };
+            });
+        }
+    </script>
+</body>
+</html>
